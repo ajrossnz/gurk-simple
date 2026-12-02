@@ -39,8 +39,12 @@ pub struct Config {
     /// Notification settings
     #[serde(default, deserialize_with = "deserialize_notification_config")]
     pub notifications: NotificationConfig,
+    /// Whether to ring the terminal bell on incoming messages
     #[serde(default = "default_true")]
     pub bell: bool,
+    /// Whether to play a soft chime sound on incoming messages
+    #[serde(default = "default_true")]
+    pub chime: bool,
     /// User configuration
     pub user: User,
     #[cfg(feature = "dev")]
@@ -200,6 +204,7 @@ impl Config {
             show_receipts: true,
             notifications: NotificationConfig::default(),
             bell: true,
+            chime: true,
             #[cfg(feature = "dev")]
             developer: Default::default(),
             sqlite: Default::default(),

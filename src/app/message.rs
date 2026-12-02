@@ -950,6 +950,9 @@ impl App {
         if self.config.bell {
             print!("\x07");
         }
+        if self.config.chime {
+            crate::chime::play();
+        }
     }
 
     // Absorbed from handlers.rs

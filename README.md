@@ -179,6 +179,12 @@ The data directory (for messages, Signal database, attachments) is determined by
 3. `$XDG_DATA_HOME/gurk` (if `XDG_DATA_HOME` is set)
 4. Platform data directory (e.g. `~/Library/Application Support/gurk` on macOS)
 
+### Sounds
+
+A soft bell chime plays when a message arrives in a chat that isn't muted. It is played through
+`pw-play`, `paplay` or `aplay`, whichever is installed. Turn it off with `chime = false` in
+`gurk.toml`. The separate `bell = true|false` setting controls the terminal bell (`\a`).
+
 ## Custom keybindings
 The default keybindings can be overwritten at startup by configuring
 keybindings in `gurk.toml` using the format `keybindings.<mode>.<keycombination> =

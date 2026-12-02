@@ -3,6 +3,7 @@
 pub mod app;
 pub mod backoff;
 mod channels;
+mod chime;
 pub mod command;
 pub mod config;
 pub mod cursor;
