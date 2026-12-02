@@ -181,7 +181,7 @@ The data directory (for messages, Signal database, attachments) is determined by
 
 ### Sounds
 
-A short, soft chirp plays when a message arrives in a chat that isn't muted. It is played through
+A short, soft two-note "ba-dum" plays when a message arrives in a chat that isn't muted. It is played through
 `pw-play`, `paplay` or `aplay`, whichever is installed. Turn it off with `chime = false` in
 `gurk.toml`. The separate `bell = true|false` setting controls the terminal bell (`\a`).
 

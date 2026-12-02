@@ -1,4 +1,4 @@
-//! Short, friendly chirp played on incoming messages.
+//! Short, friendly two-note "ba-dum" played on incoming messages.
 //!
 //! The sound is synthesized once into a small WAV file in the cache directory and played through
 //! whichever system audio player is available (PipeWire, PulseAudio or ALSA). This avoids linking
@@ -13,17 +13,21 @@ use std::time::{Duration, Instant};
 use tracing::{debug, warn};
 
 const SAMPLE_RATE: u32 = 44_100;
-const DURATION_SECS: f32 = 0.12;
-/// The chirp glides upward from this frequency...
-const START_HZ: f32 = 1300.0;
-/// ...to this one, which makes it sound bright and friendly rather than alarming
-const END_HZ: f32 = 2000.0;
-/// Relative amplitude of the second harmonic, adding a little warmth to the pure sine
-const HARMONIC: f32 = 0.12;
-/// Peak amplitude in the range 0..1; kept low so the chirp stays soft
-const PEAK_AMPLITUDE: f32 = 0.25;
+/// Silence before the sound: PipeWire/PulseAudio may swallow the first few hundred milliseconds
+/// while waking a suspended output, which would cut off such a short sound
+const LEAD_IN_SECS: f32 = 0.3;
+/// The two notes: (frequency in Hz, duration in seconds, decay time constant in seconds).
+/// G5 stepping up to C6, like two soft marimba strikes.
+const NOTES: &[(f32, f32, f32)] = &[(784.0, 0.09, 0.05), (1047.0, 0.20, 0.07)];
+/// Overtones of each note: (frequency ratio, relative amplitude). The faint 4th partial gives it
+/// a marimba-like character.
+const PARTIALS: &[(f32, f32)] = &[(1.0, 1.0), (4.0, 0.08)];
+/// Peak amplitude in the range 0..1; kept low so the sound stays soft
+const PEAK_AMPLITUDE: f32 = 0.35;
 /// Attack time in seconds; long enough to avoid a click
-const ATTACK_SECS: f32 = 0.008;
+const ATTACK_SECS: f32 = 0.006;
+/// Fade at the end of each note, so it stops without a click
+const RELEASE_SECS: f32 = 0.01;
 /// Minimum time between two chimes, so a burst of messages (e.g. on startup) doesn't ring repeatedly
 const MIN_INTERVAL: Duration = Duration::from_millis(1500);
 /// Audio players tried in order, with the arguments preceding the file path
@@ -73,7 +77,7 @@ fn chime_path() -> Option<PathBuf> {
     let dir = dirs::cache_dir()
         .unwrap_or_else(std::env::temp_dir)
         .join("gurk");
-    let path = dir.join("chime-v2.wav");
+    let path = dir.join("chime-v3.wav");
     if path.exists() {
         return Some(path);
     }
@@ -92,31 +96,27 @@ fn write_chime(dir: &Path, path: &Path) -> std::io::Result<()> {
     std::fs::rename(&tmp, path)
 }
 
-/// Synthesizes the chirp as mono 16-bit PCM samples.
+/// Synthesizes the sound as mono 16-bit PCM samples.
 fn synthesize() -> Vec<i16> {
-    let num_samples = (SAMPLE_RATE as f32 * DURATION_SECS) as usize;
-    let attack = ATTACK_SECS * SAMPLE_RATE as f32;
-    let decay = num_samples as f32 - attack;
-    let mut phase = 0.0f32;
-
-    (0..num_samples)
-        .map(|i| {
-            let x = i as f32 / (num_samples - 1) as f32;
-            // Exponential glide sounds like an even rise in pitch
-            let freq = START_HZ * (END_HZ / START_HZ).powf(x);
-            phase = (phase + TAU * freq / SAMPLE_RATE as f32) % TAU;
-            let tone = (phase.sin() + HARMONIC * (2.0 * phase).sin()) / (1.0 + HARMONIC);
-            // Quick linear attack, then a smooth cosine fade to exact silence
-            let env = if (i as f32) < attack {
-                i as f32 / attack
-            } else {
-                let d = (i as f32 - attack) / (decay - 1.0);
-                (0.5 * (1.0 + (std::f32::consts::PI * d.min(1.0)).cos())).powf(1.5)
-            };
-            let sample = tone * PEAK_AMPLITUDE * env;
+    let sr = SAMPLE_RATE as f32;
+    let norm: f32 = PARTIALS.iter().map(|(_, amp)| amp).sum();
+    let mut samples = vec![0i16; (LEAD_IN_SECS * sr) as usize];
+    for &(freq, duration, decay) in NOTES {
+        let n = (duration * sr) as usize;
+        samples.extend((0..n).map(|i| {
+            let t = i as f32 / sr;
+            let tone: f32 = PARTIALS
+                .iter()
+                .map(|&(ratio, amp)| amp * (TAU * freq * ratio * t).sin())
+                .sum();
+            let env = (t / ATTACK_SECS).min(1.0)
+                * (-t / decay).exp()
+                * ((n - 1 - i) as f32 / (RELEASE_SECS * sr)).min(1.0);
+            let sample = tone / norm * PEAK_AMPLITUDE * env;
             (sample * f32::from(i16::MAX)) as i16
-        })
-        .collect()
+        }));
+    }
+    samples
 }
 
 /// Encodes mono 16-bit PCM samples as a WAV file.
@@ -146,10 +146,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_chirp_is_short_soft_and_ends_silent() {
+    fn test_sound_is_short_soft_and_ends_silent() {
         let samples = synthesize();
-        assert!(samples.len() < SAMPLE_RATE as usize / 4);
-        assert_eq!(samples.len(), (SAMPLE_RATE as f32 * DURATION_SECS) as usize);
+        let sound_len = samples.len() - (LEAD_IN_SECS * SAMPLE_RATE as f32) as usize;
+        assert!(sound_len < SAMPLE_RATE as usize * 4 / 10);
         let peak = samples.iter().map(|s| s.unsigned_abs()).max().unwrap();
         assert!(peak > 0);
         assert!(f32::from(peak) <= PEAK_AMPLITUDE * f32::from(i16::MAX) + 1.0);
